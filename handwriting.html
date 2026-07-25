@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ink → Matrix</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js"></script>
+<style>
+  :root{
+    --paper:#f4efe6;
+    --ink:#1c1a17;
+    --rule:#c9bfa8;
+    --accent:#8a3324;
+    --accent2:#2d4a3e;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    min-height:100vh;
+    background:var(--paper);
+    background-image:
+      linear-gradient(var(--rule) 1px, transparent 1px);
+    background-size: 100% 34px;
+    font-family: 'Georgia', 'Times New Roman', serif;
+    color:var(--ink);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:24px 16px 60px;
+  }
+  h1{
+    font-size:1.6rem;
+    letter-spacing:0.04em;
+    margin:8px 0 2px;
+    font-weight:700;
+  }
+  .sub{
+    color:#6b6355;
+    font-size:0.85rem;
+    margin-bottom:18px;
+    font-style:italic;
+  }
+  #canvasWrap{
+    background:#fffdf8;
+    border:2px solid var(--ink);
+    border-radius:6px;
+    box-shadow:4px 4px 0 var(--rule);
+    touch-action:none;
+  }
+  canvas{
+    display:block;
+    border-radius:4px;
+    cursor:crosshair;
+  }
+  .controls{
+    display:flex;
+    gap:10px;
+    margin-top:16px;
+    flex-wrap:wrap;
+    justify-content:center;
+  }
+  button{
+    font-family:inherit;
+    font-size:0.95rem;
+    padding:10px 18px;
+    border:2px solid var(--ink);
+    border-radius:4px;
+    background:var(--paper);
+    cursor:pointer;
+    transition:transform 0.1s ease;
+  }
+  button:active{transform:translateY(2px);}
+  #recognizeBtn{background:var(--accent);color:#fff;border-color:var(--accent);}
+  #sendBtn{background:var(--accent2);color:#fff;border-color:var(--accent2);}
+  #result{
+    margin-top:18px;
+    font-size:2.4rem;
+    font-weight:700;
+    min-height:56px;
+    letter-spacing:0.05em;
+  }
+  #status{
+    font-size:0.8rem;
+    color:#6b6355;
+    min-height:18px;
+  }
+  .ipRow{
+    margin-top:22px;
+    display:flex;
+    gap:8px;
+    align-items:center;
+    font-size:0.85rem;
+  }
+  input[type=text]{
+    font-family:inherit;
+    padding:6px 8px;
+    border:1px solid var(--rule);
+    border-radius:4px;
+    width:150px;
+  }
+</style>
+</head>
+<body>
+  <h1>Ink → Matrix</h1>
+  <div class="sub">draw one letter, watch it travel to the light</div>
+
+  <div id="canvasWrap">
+    <canvas id="board" width="280" height="280"></canvas>
+  </div>
+
+  <div class="controls">
+    <button id="clearBtn">Clear</button>
+    <button id="recognizeBtn">Recognize</button>
+    <button id="sendBtn" disabled>Send to Matrix</button>
+  </div>
+
+  <div id="result">&nbsp;</div>
+  <div id="status">&nbsp;</div>
+
+  <div class="ipRow">
+    <label for="espIp">ESP IP:</label>
+    <input type="text" id="espIp" placeholder="192.168.1.42">
+  </div>
+
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+ctx.fillStyle = '#fffdf8';
+ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.lineWidth = 14;
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+ctx.strokeStyle = '#1c1a17';
+
+let drawing = false, lastX = 0, lastY = 0;
+
+function pos(e){
+  const r = canvas.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return { x: t.clientX - r.left, y: t.clientY - r.top };
+}
+function start(e){ drawing = true; const p = pos(e); lastX = p.x; lastY = p.y; e.preventDefault(); }
+function move(e){
+  if(!drawing) return;
+  const p = pos(e);
+  ctx.beginPath();
+  ctx.moveTo(lastX, lastY);
+  ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+  lastX = p.x; lastY = p.y;
+  e.preventDefault();
+}
+function end(){ drawing = false; }
+
+canvas.addEventListener('mousedown', start);
+canvas.addEventListener('mousemove', move);
+canvas.addEventListener('mouseup', end);
+canvas.addEventListener('mouseleave', end);
+canvas.addEventListener('touchstart', start);
+canvas.addEventListener('touchmove', move);
+canvas.addEventListener('touchend', end);
+
+document.getElementById('clearBtn').onclick = () => {
+  ctx.fillStyle = '#fffdf8';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  document.getElementById('result').innerHTML = '&nbsp;';
+  document.getElementById('sendBtn').disabled = true;
+  document.getElementById('status').innerHTML = '&nbsp;';
+};
+
+let recognizedChar = '';
+
+document.getElementById('recognizeBtn').onclick = async () => {
+  const status = document.getElementById('status');
+  const resultEl = document.getElementById('result');
+  status.textContent = 'reading your ink...';
+  resultEl.innerHTML = '&nbsp;';
+  try{
+    const { data } = await Tesseract.recognize(canvas.toDataURL(), 'eng', {
+      tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+      tessedit_pageseg_mode: '10'
+    });
+    const text = (data.text || '').trim().replace(/[^A-Za-z0-9]/g,'');
+    if(text.length){
+      recognizedChar = text[0].toUpperCase();
+      resultEl.textContent = recognizedChar;
+      document.getElementById('sendBtn').disabled = false;
+      status.textContent = 'looks good — send it over';
+    } else {
+      status.textContent = 'couldn\'t read that, try drawing bigger/bolder';
+    }
+  } catch(err){
+    status.textContent = 'recognition error: ' + err.message;
+  }
+};
+
+document.getElementById('sendBtn').onclick = async () => {
+  const ip = document.getElementById('espIp').value.trim();
+  const status = document.getElementById('status');
+  if(!ip){ status.textContent = 'enter the ESP IP first'; return; }
+  if(!recognizedChar){ status.textContent = 'recognize a letter first'; return; }
+  status.textContent = 'sending to matrix...';
+  try{
+    const res = await fetch(`http://${ip}/char?c=${recognizedChar}`, { mode:'cors' });
+    status.textContent = res.ok ? 'sent — check your matrix!' : 'ESP responded with an error';
+  } catch(err){
+    status.textContent = 'could not reach ESP (check same Wi-Fi & CORS)';
+  }
+};
+</script>
+</body>
+</html>
